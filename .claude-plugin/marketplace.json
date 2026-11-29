@@ -1,0 +1,16 @@
+{
+  "name": "reply-bookmark",
+  "owner": {
+    "name": "legochiang"
+  },
+  "metadata": {
+    "description": "Bookmarks for the replies of a Claude Code session."
+  },
+  "plugins": [
+    {
+      "name": "reply-bookmark",
+      "source": "./",
+      "description": "Star a block of a reply while you read it, then jump back to it."
+    }
+  ]
+}

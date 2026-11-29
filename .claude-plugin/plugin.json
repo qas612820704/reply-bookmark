@@ -1,0 +1,25 @@
+{
+  "name": "reply-bookmark",
+  "version": "0.1.1",
+  "description": "Star a block of a reply while you read it, then jump back to it from a row of stars under the prompt or a pane beside the transcript.",
+  "author": { "name": "legochiang" },
+  "license": "MIT",
+  "repository": "https://github.com/qas612820704/reply-bookmark",
+  "keywords": ["navigation", "transcript", "bookmark", "function-hooks"],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Bookmark list",
+      "description": "below: a row of stars under the hint line below the prompt input. vertical: a pane beside the transcript, one row per bookmark. off: no stars and no list. /bookmark below|vertical|off changes it too.",
+      "default": "vertical",
+      "options": ["below", "vertical", "off"]
+    },
+    "highlight": {
+      "type": "boolean",
+      "title": "Hover highlight",
+      "description": "Tint the block of a reply under the pointer. /bookmark highlight on, off, or no word to toggle, sets it too.",
+      "default": true
+    }
+  }
+}
