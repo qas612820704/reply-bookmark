@@ -55,9 +55,18 @@ Claude Code can scroll to the top of a reply. It cannot scroll to a position in 
 
 If the prismantis mod is installed, reply-bookmark asks prismantis to draw each block. Tables and diagrams keep their prismantis look. If prismantis is not installed, Claude Code draws the blocks.
 
+prismantis draws no copy buttons on the blocks it draws for another mod. Thus, reply-bookmark draws its own below those blocks:
+
+- A code block gets `⧉ copy`.
+- A table gets `⧉ md` (the markdown source), `⧉ art` (a grid of box lines) and `⧉ html`.
+
+`⧉ html` uses CopyQ to copy the table as HTML and as text. If CopyQ does not run, `⧉ html` copies the cells as text with tabs between them.
+
+In `~/.claude/settings.json`, put `reply-bookmark` above `prismantis` in `enabledPlugins`. The mod that is first draws the reply. If prismantis is first, the stars do not show.
+
 ## Privacy
 
-The mod reads the text of the replies that Claude Code draws. The mod keeps the bookmarks in the state of the session. The mod writes two settings: `reply-bookmark.mode` and `reply-bookmark.highlight`. The mod sends no data to a network and runs no programs.
+The mod reads the text of the replies that Claude Code draws. The mod keeps the bookmarks in the state of the session. The mod writes two settings: `reply-bookmark.mode` and `reply-bookmark.highlight`. The mod sends no data to a network. The mod runs one program, `copyq`, and only when you press `⧉ html`.
 
 ## Develop
 

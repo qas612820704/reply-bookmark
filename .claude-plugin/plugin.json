@@ -1,6 +1,6 @@
 {
   "name": "reply-bookmark",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Star a block of a reply while you read it, then jump back to it from a row of stars under the prompt or a pane beside the transcript.",
   "author": { "name": "legochiang" },
   "license": "MIT",

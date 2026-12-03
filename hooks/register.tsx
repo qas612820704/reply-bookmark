@@ -73,6 +73,61 @@ export const splitBlocks = (text: string): string[] => {
 // CJK and fullwidth characters take two cells of the terminal.
 const cellsOf = (char: string) => (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(char) ? 2 : 1)
 
+// The source of a block that is one fenced code block; undefined for any other block.
+export const codeOf = (block: string): string | undefined => {
+  const lines = block.split('\n')
+  const open = /^\s*(`{3,}|~{3,})/.exec(lines[0] ?? '')?.[1]
+  if (!open) return undefined
+  const last = lines[lines.length - 1]!.trim()
+  const isClosed = lines.length > 1 && last.startsWith(open) && last.replace(new RegExp(`\\${open[0]}`, 'g'), '') === ''
+  return lines.slice(1, isClosed ? -1 : undefined).join('\n')
+}
+
+type Align = 'left' | 'right' | 'center'
+export type Table = { rows: string[][]; align: Align[] }
+
+// A cell as it reads: links to their text, the marks of bold, strike and code gone.
+// shortcut: a single * or _ of emphasis stays; parse the inline markdown if a table needs it.
+const plain = (cell: string) => cell.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|~~|`/g, '').replace(/\\\|/g, '|').trim()
+
+// The cells of a block that is one table, the header first; undefined for any other block.
+export const tableOf = (block: string): Table | undefined => {
+  const lines = block.split('\n')
+  const cut = (line: string) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/)
+  if (lines.length < 2 || !lines[0]!.includes('|') || !/^[\s|:-]*-[\s|:-]*$/.test(lines[1]!)) return undefined
+  const align = cut(lines[1]!).map((mark): Align => (/^\s*:-+:\s*$/.test(mark) ? 'center' : /-:\s*$/.test(mark) ? 'right' : 'left'))
+  const rows = [lines[0]!, ...lines.slice(2)].map(line => cut(line).map(plain))
+  return { rows: rows.map(row => align.map((_, c) => row[c] ?? '')), align }
+}
+
+const widthOf = (text: string) => [...text].reduce((cells, char) => cells + cellsOf(char), 0)
+
+// The table as a grid of box lines in a fence, as prismantis's "art": the header centered.
+// shortcut: a cell is never wrapped, so a wide table gives wide art; prismantis wraps its own.
+export const artOf = ({ rows, align }: Table) => {
+  const widths = align.map((_, c) => Math.max(...rows.map(row => widthOf(row[c]!))))
+  const rule = (left: string, mid: string, right: string) => left + widths.map(w => '─'.repeat(w + 2)).join(mid) + right
+  const line = (row: string[], r: number) =>
+    `│${row.map((cell, c) => {
+      const room = widths[c]! - widthOf(cell)
+      const side = r === 0 ? 'center' : align[c]!
+      const left = side === 'right' ? room : side === 'center' ? Math.floor(room / 2) : 0
+      return ` ${' '.repeat(left)}${cell}${' '.repeat(room - left)} │`
+    }).join('')}`
+  return ['```', rule('┌', '┬', '┐'), rows.map(line).join(`\n${rule('├', '┼', '┤')}\n`), rule('└', '┴', '┘'), '```'].join('\n')
+}
+
+// The table for a paste into a spreadsheet or a plain field: a tab between cells.
+export const tsvOf = ({ rows }: Table) => rows.map(row => row.map(cell => (/[\t\n"]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join('\t')).join('\n')
+
+const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
+
+export const htmlOf = ({ rows, align }: Table) => {
+  const row = (cells: string[], tag: 'th' | 'td') =>
+    `<tr>${cells.map((cell, c) => `<${tag} style="text-align: ${align[c]}">${cell.replace(/[&<>"]/g, char => ENTITIES[char]!)}</${tag}>`).join('')}</tr>`
+  return `<table><thead>${row(rows[0]!, 'th')}</thead><tbody>${rows.slice(1).map(cells => row(cells, 'td')).join('')}</tbody></table>`
+}
+
 // A block's text on one line, cut to the cells the list keeps for it.
 export const labelOf = (block: string) => {
   let label = ''
@@ -106,6 +161,23 @@ async function jump($: EngineInterface, mark: Mark) {
     if (landed === mark.key) landed = undefined
     await $.ui.invalidate('ui.render')
   })
+}
+
+// prismantis draws no copy button on what it lends to another mod, so the mod draws its own.
+async function copy($: EngineInterface, text: string, surface: RenderSurface, said = 'Copied') {
+  const result = await $.ui.copy({ text, surface })
+  $.ui.toast(result.isCopied ? said : `Copy failed: ${result.reason}`)
+}
+
+// CopyQ's script, as prismantis runs it on Linux: the table as html and as text, both on the clipboard.
+const COPYQ = "var table = JSON.parse(str(arguments[1])); copy('text/html', table.html, 'text/plain', table.text)"
+
+// shortcut: CopyQ only. Without it, and on macOS and Windows, the cells go as plain text; add their helpers if someone pastes tables there.
+async function copyHtml($: EngineInterface, table: Table, surface: RenderSurface) {
+  const text = tsvOf(table)
+  const done = await $.process.run(['copyq', 'eval', COPYQ, '-'], { stdin: JSON.stringify({ html: htmlOf(table), text }), timeoutMs: 5000 }).catch(() => null)
+  if (done?.exitCode === 0) $.ui.toast('Copied formatted table')
+  else await copy($, text, surface, 'Copied as plain text (CopyQ did not run)')
 }
 
 async function unfold($: EngineInterface, requestId: string) {
@@ -179,6 +251,13 @@ export const register: Register = (on, options) => {
           const scope = scopeOf('reply', key)
           const mine = list.find(one => one.key === key)
           const isMarked = mine !== undefined
+          // Copy buttons only on what prismantis drew: they stand in for the ones it leaves off.
+          const code = drawings[i] ? codeOf(block) : undefined
+          const table = drawings[i] ? tableOf(block) : undefined
+          const copies: [string, () => Promise<void>][] =
+            code !== undefined ? [['copy', () => copy($, code, e.surface)]]
+            : table ? [['md', () => copy($, block, e.surface)], ['art', () => copy($, artOf(table), e.surface)], ['html', () => copyHtml($, table, e.surface)]]
+            : []
           // A marked star wears its bookmark's color; the star a click would make wears the next one.
           const color = mine?.color ?? nextColor(list)
           const press = () => toggle($, { key, requestId, index: i, label: labelOf(block) })
@@ -201,7 +280,14 @@ export const register: Register = (on, options) => {
               <Box width={GUTTER} flexShrink={0}>
                 {isMarked ? star : <Box display="none" hover={{ display: 'flex' }}>{star}</Box>}
               </Box>
-              {drawings[i] ?? <Markdown text={block} />}
+              <Box flexDirection="column">
+                {drawings[i] ?? <Markdown text={block} />}
+                {copies.length > 0 && (
+                  <Box flexDirection="row" columnGap={1}>
+                    {copies.map(([name, onPress]) => <Button key={`${name}:${key}`} plain dimColor label={`⧉ ${name}`} onPress={onPress} />)}
+                  </Box>
+                )}
+              </Box>
             </Box>
           )
         })}
